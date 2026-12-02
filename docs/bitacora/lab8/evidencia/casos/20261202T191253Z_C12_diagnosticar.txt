@@ -1,0 +1,9 @@
+== EVIDENCIA alumno=E048  origen=t8/C12_diagnosticar
+== EVIDENCIA 
+
+==================== C12 · diagnosticar · las últimas líneas del alert log ====================
+  0.4  DBA | Shutting down ORACLE instance (immediate) (OS id: 34353)
+  0.4  DBA | Shutting down Oracle instance (abort) (OS id: 9607).
+  0.4  DBA | USER (ospid: 9607): terminating the instance
+  0.4  DBA | Instance terminated by USER, PID = 9607
+  0.7  DBA | procesos PMON de la instancia en marcha: 0
