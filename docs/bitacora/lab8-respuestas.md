@@ -93,21 +93,23 @@ El procedimiento lee con un SELECT sin FOR UPDATE, espera 1 s y escribe un valor
 
 **Respuesta:** (1) El SCN anotado antes del borrado fue 12626121. La cuenta 77 tenía 20 movimientos antes del DELETE, 0 después (C15_entender, 20261202T191638Z) y 20 al leerla con AS OF SCN 12626121 (C15_diagnosticar, 20261202T191707Z). Recuperé las filas con INSERT ... SELECT ... AS OF SCN y volvieron a quedar 20 movimientos (C15_solucionar, 20261202T191735Z). Podría haberlas recuperado mientras el undo conservara esas versiones: undo_retention valía 900 s (15 min), y como UNDOTBS1 es NOGUARANTEE, Oracle podía reutilizar ese undo antes si necesitaba el espacio, y entonces habría salido ORA-01555. (2) Con TEMP_UNDO_ENABLED = FALSE, el INSERT de 20000 filas en la tabla temporal generó 124708 bytes de redo, y con TRUE solo 280 bytes, unas 445 veces menos, porque su undo va a TEMP y no se protege con redo. Al cambiar UNDO_TABLESPACE a UNDO_L8B, sus 10 segmentos quedaron ONLINE y los 10 de UNDOTBS1 quedaron OFFLINE. No vi PENDING OFFLINE porque UNDOTBS1 no tenía transacciones activas en ese momento. Si las hubiera tenido, habría quedado PENDING OFFLINE hasta que terminaran.
 
-## Parte D · Incidente 1 · INC-8NN
-- **Síntoma (con números):**
-- **Pasos del PB-8 seguidos (herramientas y vistas):**
-- **Causa raíz:**
-- **Arreglo aplicado (órdenes exactas) y por qué ese:**
-- **Verificación (archivo de evidencia con todo OK):**
-- **Prevención (qué evitaría que se repita) y qué precio aceptas:**
+## Parte D · Incidente 1 · INC-802
 
-## Parte D · Incidente 2 · INC-8NN
-- **Síntoma (con números):**
-- **Pasos del PB-8 seguidos (herramientas y vistas):**
-- **Causa raíz:**
-- **Arreglo aplicado (órdenes exactas) y por qué ese:**
-- **Verificación (archivo de evidencia con todo OK):**
-- **Prevención (qué evitaría que se repita) y qué precio aceptas:**
+- **Síntoma:** el lote nocturno falló con ORA-00060 en las cuentas 2096 y 2097. Al repetirlo, `verificar` dio 1 ORA-00060, 3 errores en el lote y la cuenta 2096 en 1020 en lugar de 1010 (INC-802_verificar, 20261202T193326Z).
+- **Pasos del PB-8:** apartado B (ciclo de esperas). Con `t8 alert 30 ORA-00060` encontré el deadlock de las 19:33:26 y su traza FREE_ora_11971.trc. Con `t8 interbloqueo` vi el grafo: la sesión 181 tenía un TX en X y esperaba el de la 216, y la 216 hacía lo contrario. Después leí el procedimiento en DBA_SOURCE.
+- **Causa raíz:** U8.TRANSFERIR_LOTE modificaba primero la cuenta origen, esperaba 2 s con el resto del trabajo y luego modificaba la cuenta destino. Cada ejecución bloqueaba las filas en el orden en que llegaba. Con las transferencias cruzadas 2096→2097 y 2097→2096, cada una retenía su origen y pedía el de la otra.
+- **Arreglo aplicado y por qué:** añadí al inicio un SELECT id_cuenta ... WHERE id_cuenta IN (origen, destino) ORDER BY id_cuenta FOR UPDATE, que bloquea las dos filas siempre en el mismo orden antes de modificar nada. Así no puede haber ciclo. No usé reintentos porque esconden el síntoma y no quitan la causa.
+- **Verificación:** `incidente8 INC-802 verificar` salió con todo OK: 0 ORA-00060, 0 errores y la cuenta 2096 en 1010 (INC-802_verificar, 20261202T193415Z).
+- **Prevención y precio:** bloquear siempre en el mismo orden, por id, en todo el código que toque varias cuentas. El precio es que las dos filas se bloquean desde el principio, así que una transferencia que choque con otra espera su turno (unos 2 s aquí) y se pierde algo de concurrencia.
+
+## Parte D · Incidente 2 · INC-805
+
+- **Síntoma:** la carga masiva (UPDATE movimiento SET relleno = REVERSE(relleno) en una sola transacción) fallaba con ORA-30036 y se deshacía entera. `verificar` dio FALLO en dos comprobaciones: la carga seguía fallando y el undo no era autoextensible (INC-805_verificar, 20261202T193802Z).
+- **Pasos del PB-8:** apartado F (el escritor). Con `t8 undo` vi que `undo_tablespace` era UNDO_L8, de 10 MB, con AUT = NO y MAX_MB = 0, con 8,4 MB UNEXPIRED y 0,6 MB EXPIRED, y NOGUARANTEE. V$UNDOSTAT (19:33 a 19:38) marcó 12127 bloques de undo, ORA_30036 = 1 y ORA_01555 = 0.
+- **Causa raíz:** el undo de la PDB era un tablespace de 10 MB fijo que no podía crecer, y una sola transacción con el UPDATE de todo MOVIMIENTO necesita más undo (en C06 medí 5651 bloques, 44,1 MB). El undo de una transacción activa no se puede reutilizar, así que se acabó el espacio.
+- **Arreglo aplicado y por qué:** con ALTER DATABASE DATAFILE '.../undo_l8_01.dbf' RESIZE 200M y AUTOEXTEND ON NEXT 50M MAXSIZE 2G amplié el undo a 200 MB con crecimiento hasta 2 GB. Elegí ampliar y no partir la carga en varios COMMIT porque partirla rompe la atomicidad (si falla a mitad, quedan lotes aplicados y otros no) y expone a los lectores a ORA-01555.
+- **Verificación:** `incidente8 INC-805 verificar` salió con todo OK: la carga cabe en el undo y el undo es AUTOEXTENSIBLE (INC-805_verificar, 20261202T193905Z).
+- **Prevención y precio:** dimensionar el undo con la transacción más grande (medida con V$TRANSACTION.USED_UBLK) y dejarlo autoextensible, vigilando NOSPACEERRCNT en V$UNDOSTAT. El precio es disco: hasta 2 GB reservables para el undo, y un undo grande que también conserva más tiempo el pasado.
 
 ## Parte E · Reflexión
 1. De los once casos ★, ¿cuál se parece más a algo que hayas visto en una aplicación real o en tus prácticas? ¿Qué harías distinto ahora?

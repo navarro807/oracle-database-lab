@@ -158,3 +158,54 @@ sed -n '/Parte C · C15/,/^## Parte D/p' docs/bitacora/lab8-respuestas.md
 - **Propósito (para qué lo necesitaba):** Insertar el apartado de C15 en el archivo de respuestas y comprobar su colocación.
 - **Qué hace (con mis palabras; línea a línea si es SQL corto):** El primer sed busca la línea de la pregunta 2 de C15 e inserta detrás el contenido de /tmp/c15.md. El segundo imprime desde el título de C15 hasta el de la Parte D para ver el resultado.
 - **Evidencia de ejecución (archivo de docs/bitacora/lab8/evidencia con mi cabecera):** docs/bitacora/lab8/evidencia/casos/20261202T192021Z_C15_observar.txt
+
+## Entrada 11
+- **Herramienta:** Perplexity
+- **Prompt (literal, copiado tal cual):**
+```text
+incidente8 INC-802 verificar, t8 alert 30 ORA-00060, t8 interbloqueo y SELECT de DBA_SOURCE de U8.TRANSFERIR_LOTE (pegué las salidas del ticket, el grafo y el código del procedimiento)
+```
+- **Código recibido (el fragmento, o la ruta del archivo donde está):**
+```sql
+CREATE OR REPLACE PROCEDURE u8.transferir_lote (p_origen NUMBER, p_destino NUMBER, p_importe NUMBER) AS
+BEGIN
+  FOR r IN (SELECT id_cuenta FROM u8.cuenta
+            WHERE  id_cuenta IN (p_origen, p_destino)
+            ORDER  BY id_cuenta FOR UPDATE) LOOP
+    NULL;
+  END LOOP;
+  UPDATE u8.cuenta SET saldo = saldo - p_importe WHERE id_cuenta = p_origen;
+  DBMS_SESSION.SLEEP(2);
+  UPDATE u8.cuenta SET saldo = saldo + p_importe WHERE id_cuenta = p_destino;
+  COMMIT;
+END;
+/
+```
+- **Dónde lo usé (parte, script o pregunta):** Parte D, incidente INC-802, procedimiento U8.TRANSFERIR_LOTE.
+- **Propósito (para qué lo necesitaba):** Eliminar el interbloqueo del lote bloqueando siempre las dos cuentas en el mismo orden.
+- **Qué hace (con mis palabras; línea a línea si es SQL corto):** El bucle FOR hace un SELECT de las dos cuentas ordenadas por id_cuenta con FOR UPDATE, así que las bloquea en orden fijo antes de modificar nada y el bucle vacío solo sirve para ejecutar esa consulta. Después resta el importe en el origen, espera 2 s con el resto del trabajo del lote, lo suma en el destino y confirma con COMMIT.
+- **Evidencia de ejecución (archivo de docs/bitacora/lab8/evidencia con mi cabecera):** docs/bitacora/lab8/evidencia/incidentes/20261202T193415Z_INC-802_verificar.txt
+
+## Entrada 12
+- **Herramienta:** Perplexity
+- **Prompt (literal, copiado tal cual):**
+```text
+incidente8 INC-805 verificar, t8 undo y t8 alert 30 ORA-30036 (pegué las salidas del estado roto: undo UNDO_L8 de 10 MB sin autoextensión y ORA_30036 = 1 en V$UNDOSTAT)
+```
+- **Código recibido (el fragmento, o la ruta del archivo donde está):**
+```sql
+DECLARE v VARCHAR2(400);
+BEGIN
+  FOR f IN (SELECT file_name FROM dba_data_files WHERE tablespace_name = 'UNDO_L8') LOOP
+    v := 'ALTER DATABASE DATAFILE ''' || f.file_name || ''' RESIZE 200M';
+    EXECUTE IMMEDIATE v; DBMS_OUTPUT.PUT_LINE(v);
+    v := 'ALTER DATABASE DATAFILE ''' || f.file_name || ''' AUTOEXTEND ON NEXT 50M MAXSIZE 2G';
+    EXECUTE IMMEDIATE v; DBMS_OUTPUT.PUT_LINE(v);
+  END LOOP;
+END;
+/
+```
+- **Dónde lo usé (parte, script o pregunta):** Parte D, incidente INC-805, tablespace de undo UNDO_L8 de la PDB FREEPDB1.
+- **Propósito (para qué lo necesitaba):** Ampliar el undo para que la carga masiva quepa y que pueda seguir creciendo.
+- **Qué hace (con mis palabras; línea a línea si es SQL corto):** Recorre los ficheros de datos del tablespace UNDO_L8 con un FOR. Por cada fichero construye con texto dos sentencias y las ejecuta con EXECUTE IMMEDIATE: la primera cambia el tamaño del fichero a 200 MB y la segunda activa la autoextensión de 50 MB en 50 MB hasta un máximo de 2 GB. DBMS_OUTPUT muestra cada sentencia ejecutada.
+- **Evidencia de ejecución (archivo de docs/bitacora/lab8/evidencia con mi cabecera):** docs/bitacora/lab8/evidencia/incidentes/20261202T193905Z_INC-805_verificar.txt
