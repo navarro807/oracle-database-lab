@@ -1,0 +1,16 @@
+== EVIDENCIA alumno=E048 hora=2026-12-02T18:00:52Z origen=t8/C13_entender
+== EVIDENCIA contenedor=b5d714c0e880 dbid=1509902213 arranque=2026-12-02T17:44:13 scn=11614553
+
+==================== C13 · entender · el pago de 100 € de la 501 a la 502 con 2 € de comisión a la 503 ====================
+  3.4  APP | SQL> SET SERVEROUTPUT ON
+  4.8  APP | SQL> EXEC l8_pagar(501, 502, 100, 503)
+  4.8  APP | PAGO FALLIDO: ORA-02290: check constraint (U8.CK_SALDO_NO_NEGATIVO) violated
+  4.8  APP | PL/SQL procedure successfully completed.
+  4.8  APP | SQL> SELECT id_cuenta, saldo FROM cuenta WHERE id_cuenta IN (501, 502, 503) ORDER BY id_cuenta;
+  5.0  APP |  ID_CUENTA      SALDO
+  5.1  APP | ---------- ----------
+  5.1  APP |        501       1000
+  5.1  APP |        502       1000
+  5.1  APP |        503          0
+  5.1  APP | 3 rows selected.
+  5.1       -- La comisión no se pudo cobrar (CHECK saldo >= 0) y el ROLLBACK se llevó también el pago: 501 y 502 siguen en 1000
